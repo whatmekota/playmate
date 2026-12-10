@@ -1,7 +1,7 @@
 {
   "id": "playmate",
   "name": "playmate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "An AI partner that talks to you in a voice and drives the stroker, or leads a whole session by itself.",
   "main": "index.js",
   "api": 7,
@@ -10,7 +10,8 @@
     "player",
     "playback",
     "library",
-    "network"
+    "network",
+    "stage"
   ],
   "minPlayhound": "2.2.8"
 }

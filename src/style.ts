@@ -20,6 +20,11 @@ export const CSS = `
 .pm-switch input:checked { background: var(--accent); }
 .pm-switch input:checked::after { transform: translateX(11px); background: var(--accent-contrast); }
 .pm-clock { font-variant-numeric: tabular-nums; color: var(--text-muted); font-size: 11.5px; }
+.pm-vol { gap: 8px; color: var(--text-muted); font-size: 11.5px; cursor: pointer; }
+.pm-vol[hidden] { display: none; }
+.pm-vol svg { flex: none; }
+.pm-vol-range { flex: 1; min-width: 0; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pm-vol-val { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
 .pm-status { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11.5px; }
 .pm-st { display: inline-flex; align-items: center; gap: 5px; }
 .pm-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); flex: none; }
@@ -134,7 +139,8 @@ export const CSS = `
 .pm-scroll { overflow-y: auto; padding-right: 2px; }
 .pm-sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
 .pm-sel { height: 28px; min-width: 0; padding: 0 6px; border-radius: var(--radius-sm, 6px); border: 1px solid var(--border-strong); background: var(--bg-900); color: var(--text); font: inherit; outline: none; }
-.pm-foot { font-size: 11.5px; gap: 10px; }
+.pm-foot { font-size: 11.5px; gap: 4px 10px; flex-wrap: wrap; }
+.pm-foot .pm-link { white-space: nowrap; }
 .pm-title { font-weight: 600; text-align: center; }
 .pm-sec { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius-md, 10px); background: var(--bg-850); border: 1px solid var(--border); }
 .pm-label { font-weight: 600; font-size: 12px; }

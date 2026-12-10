@@ -2,6 +2,8 @@ import type { PluginContext } from './types'
 import { mountPanel } from './panel'
 import { Playmate } from './session'
 import { fields } from './settings'
+import { FIGURE_ICON, mountPage } from './stage/page'
+import { PAGE_CSS } from './stage/style'
 import { CSS } from './style'
 
 /**
@@ -16,7 +18,7 @@ export default async function activate(ctx: PluginContext) {
   const pm = new Playmate(ctx)
   await pm.loadPrompts()
 
-  ctx.ui.style(CSS)
+  ctx.ui.style(CSS + PAGE_CSS)
   // "Fastest it may go" tops out at playhound's own speed ceiling. The fields
   // are drawn again when that ceiling moves, so raising it in the Motion panel
   // lets the slider go higher without switching playmate off and on.
@@ -35,12 +37,21 @@ export default async function activate(ctx: PluginContext) {
     }
   }, 2000)
   ctx.ui.panel({ title: 'playmate', icon: ICON, mount: el => mountPanel(el, pm, ctx) })
+  // Her page: a 3D model moving with the stroke (three.js loads when it first opens).
+  ctx.ui.page({ title: 'playmate', icon: FIGURE_ICON, mount: el => mountPage(el, pm, ctx) })
 
   const offPanic = ctx.safety.onPanic(() => pm.panic())
   // Voice settings changed: check the voice again (debounced; keys are typed).
   let voiceTimer: ReturnType<typeof setTimeout> | null = null
   let lastVoice = ''
+  // Her own volume, from the setting (her panel's slider writes it too).
+  const applyVolume = (v: Record<string, unknown>) => {
+    const pct = Number(v.voiceVolume ?? 100)
+    pm.speaker.setVolume((Number.isFinite(pct) ? pct : 100) / 100)
+  }
+  applyVolume(ctx.settings.all())
   const offSettings = ctx.settings.onChange((v) => {
+    applyVolume(v)
     const sig = [v.voiceOn, v.fishKey, v.fishModel, v.defaultVoice, v.character].join('|')
     if (sig === lastVoice)
       return

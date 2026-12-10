@@ -27,6 +27,8 @@ export interface Settings {
   defaultVoice: string
   emotion: string
   speechSpeed: number
+  /** Her volume, percent (100 = as Fish sends it). */
+  voiceVolume: number
   maxSpm: number
   minDepth: number
   maxDepth: number
@@ -71,6 +73,7 @@ export const DEFAULTS: Settings = {
   defaultVoice: '',
   emotion: 'neutral',
   speechSpeed: 1,
+  voiceVolume: 100,
   maxSpm: 100,
   minDepth: 20,
   maxDepth: 100,
@@ -255,6 +258,7 @@ export function fields(ctx: PluginContext, fetchFn: FetchFn, deps: FieldDeps): S
     { key: 'defaultVoice', type: 'text', label: 'Fallback voice', hint: 'A voice id or a fish.audio/m/… link, for characters without their own.', placeholder: 'fish.audio/m/…', when: voiceOn },
     { key: 'emotion', type: 'select', label: 'Default emotion', default: 'neutral', when: voiceOn, options: ['neutral', 'excited', 'sad', 'angry'].map(value => ({ value, label: value })) },
     { key: 'speechSpeed', type: 'slider', label: 'Speech speed', min: 0.5, max: 2, step: 0.05, unit: '×', default: 1, when: voiceOn },
+    { key: 'voiceVolume', type: 'slider', label: 'Her volume', hint: 'Her voice only; the video and playhound keep their own. Also in her panel.', min: 0, max: 150, step: 5, unit: '%', default: DEFAULTS.voiceVolume, when: voiceOn },
 
     { type: 'heading', label: 'Movement limits', hint: 'What the AI may ask for. The app\'s own speed ceiling still applies.' },
     { key: 'maxSpm', type: 'slider', label: 'Fastest it may go', hint: `Strokes a minute. It can go up to playhound's own speed ceiling, now ${ceiling}; raise that in the Motion panel under Safety limits.`, min: 10, max: ceiling, step: 5, unit: '/min', default: Math.min(DEFAULTS.maxSpm, ceiling) },

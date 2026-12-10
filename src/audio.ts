@@ -23,6 +23,9 @@ export class Speaker {
 
   private ac: AudioContext | null = null
   private an: AnalyserNode | null = null
+  /** Her volume, after the analyser: the spectrogram and lip sync see her voice as it came. */
+  private gain: GainNode | null = null
+  private volume = 1
   private sources = new Set<AudioBufferSourceNode>()
   private gen = 0
   private wakers = new Set<() => void>()
@@ -49,11 +52,21 @@ export class Speaker {
       this.an = this.ac.createAnalyser()
       this.an.fftSize = 1024
       this.an.smoothingTimeConstant = 0.55
-      this.an.connect(this.ac.destination)
+      this.gain = this.ac.createGain()
+      this.gain.gain.value = this.volume
+      this.an.connect(this.gain)
+      this.gain.connect(this.ac.destination)
     }
     if (this.ac.state === 'suspended')
       this.ac.resume().catch(() => {})
     return this.ac
+  }
+
+  /** Her volume: 0 silent, 1 as Fish sent it, up to 1.5 for a quiet voice. Eased, so it doesn't click. */
+  setVolume(v: number) {
+    this.volume = Number.isFinite(v) ? Math.min(1.5, Math.max(0, v)) : 1
+    if (this.gain && this.ac && this.ac.state !== 'closed')
+      this.gain.gain.setTargetAtTime(this.volume, this.ac.currentTime, 0.03)
   }
 
   /**

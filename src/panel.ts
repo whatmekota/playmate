@@ -316,6 +316,30 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
   const motionNote = h('div', { class: 'pm-motion-note' })
   const live = scope(pm, ctx)
   const motion = h('div', { class: 'pm-motion' }, live.el, speed.el, depth.el, motionNote)
+  // Her own volume (the setting "Her volume"; her voice only).
+  const volRange = h('input', { 'class': 'pm-vol-range', 'type': 'range', 'min': '0', 'max': '150', 'step': '5', 'aria-label': 'Her volume' })
+  const volText = h('span', { class: 'pm-vol-val' })
+  const volRow = h('label', { class: 'pm-row pm-vol', title: 'Her volume: her voice only, the video keeps its own' },
+    svg(14, 14,
+      svgEl('path', { 'd': 'M2 5.5h2.4L8 2.6v10.8L4.4 10.5H2z', 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': 1.3, 'stroke-linejoin': 'round' }),
+      svgEl('path', { 'd': 'M10.4 5.4a3.4 3.4 0 0 1 0 5.2M12.2 3.6a6 6 0 0 1 0 8.8', 'fill': 'none', 'stroke': 'currentColor', 'stroke-width': 1.3, 'stroke-linecap': 'round' }),
+    ),
+    volRange,
+    volText,
+  )
+  const showVolume = () => {
+    const pct = Number(ctx.settings.get('voiceVolume') ?? 100)
+    const v = Number.isFinite(pct) ? pct : 100
+    if (document.activeElement !== volRange)
+      volRange.value = String(v)
+    volText.textContent = `${Math.round(Number(volRange.value))}%`
+    volRow.hidden = ctx.settings.get('voiceOn') === false
+  }
+  volRange.addEventListener('input', () => {
+    volText.textContent = `${volRange.value}%`
+    ctx.settings.set('voiceVolume', Number(volRange.value))
+  })
+  showVolume()
 
   const log = h('div', { 'class': 'pm-log', 'role': 'log', 'aria-live': 'polite' })
   const input = h('input', { 'class': 'pm-in', 'type': 'text', 'placeholder': 'Say something…', 'aria-label': 'Message' })
@@ -335,6 +359,7 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
   const earsLine = h('div', { class: 'pm-ears' })
   const promptsLink = h('button', { class: 'pm-link', type: 'button', text: 'Prompts' })
   const axesLink = h('button', { class: 'pm-link', type: 'button', text: 'Axes' })
+  const pageLink = h('button', { class: 'pm-link', type: 'button', text: 'See her', title: 'Her page: a 3D model that moves with the stroke and talks with her voice', onclick: () => ctx.ui.openPage() })
   const settingsLink = h('button', { class: 'pm-link', type: 'button', text: 'Settings' })
   const clearLink = h('button', { class: 'pm-link', type: 'button', text: 'Clear log' })
   const saveAudio = h('button', { class: 'pm-link', type: 'button', text: 'Save audio', title: 'The last two minutes of her voice exactly as Fish sent it, as a WAV file' })
@@ -342,11 +367,12 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
   const wrap = h('div', { class: 'pm-view' },
     h('div', { class: 'pm-row' }, startBtn, retakeBtn, charSel, lead),
     status,
+    volRow,
     motion,
     log,
     earsLine,
     h('div', { class: 'pm-row' }, input, camBtn, micBtn, sendBtn),
-    h('div', { class: 'pm-row pm-foot' }, promptsLink, axesLink, settingsLink, h('span', { class: 'pm-grow' }), saveAudio, clearLink),
+    h('div', { class: 'pm-row pm-foot' }, promptsLink, axesLink, pageLink, settingsLink, h('span', { class: 'pm-grow' }), saveAudio, clearLink),
   )
   root.append(wrap)
 
@@ -624,7 +650,18 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
   }
   render()
   const off = pm.onChange(render)
-  const offSettings = ctx.settings.onChange(render)
+  // Dragging her volume changes a setting many times a second: that alone
+  // needn't draw the log again.
+  const sansVolume = (v: Record<string, unknown>) => JSON.stringify({ ...v, voiceVolume: 0 })
+  let lastSettings = sansVolume(ctx.settings.all())
+  const offSettings = ctx.settings.onChange((v) => {
+    showVolume()
+    const sig = sansVolume(v)
+    if (sig === lastSettings)
+      return
+    lastSettings = sig
+    render()
+  })
   const timer = setInterval(renderStatus, 500)
   requestAnimationFrame(() => {
     log.scrollTop = log.scrollHeight

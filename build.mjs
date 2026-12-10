@@ -1,13 +1,17 @@
-// Builds dist/index.js (one self-contained ES module) and the plugin zip
-// (manifest.json + index.js + the osr-emu emulator and the licences of it and of three.js at the root, deflated).
-//   node build.mjs [--minify] [--public]
+// Builds dist/ as a plugin folder: manifest.json, index.js (one self-contained
+// ES module), viewer.mjs (her 3D page, loaded only when it opens), the osr-emu
+// emulator and the licences of what they bundle. Then the plugin zip.
+//   node build.mjs [--minify] [--public] [--watch]
 // Without --public, keys in a local .env (VENICE_API_KEY, ABLITERATION_API_KEY,
 // FISH_API_KEY) are baked in as built-in keys, for your own copy: that zip
-// (playmate.zip) carries them, so don't share it. The values are never printed.
+// (playmate.zip) and dist/ carry them, so don't share either. The values are
+// never printed.
 // --public ignores .env entirely and writes release/playmate-<version>.zip and
 // release/manifest.json, the files a GitHub release needs.
+// --watch rebuilds dist/ on every save and makes no zip: load dist/ in
+// playhound (Settings → Plugins → Load from folder…) and it reloads by itself.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -15,6 +19,8 @@ import { crc32, deflateRawSync } from 'node:zlib'
 const here = dirname(fileURLToPath(import.meta.url))
 const esbuild = await import('esbuild')
 const PUBLIC = process.argv.includes('--public')
+const WATCH = process.argv.includes('--watch')
+const MINIFY = process.argv.includes('--minify')
 
 /** KEY=VALUE lines; # comments; optional quotes. Missing file -> {}. */
 function readEnv(file) {
@@ -45,21 +51,79 @@ const keys = {
 const baked = Object.values(keys).filter(Boolean).length
 
 const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'))
+const dist = join(here, 'dist')
+mkdirSync(dist, { recursive: true })
 
-await esbuild.build({
-  entryPoints: [join(here, 'src/index.ts')],
-  outfile: join(here, 'dist/index.js'),
+const common = {
   bundle: true,
   format: 'esm',
   platform: 'browser',
   target: 'chrome120',
   charset: 'utf8',
   legalComments: 'none',
-  minify: process.argv.includes('--minify'),
-  banner: { js: `// playmate ${manifest.version}` },
-  define: { __PLAYMATE_KEYS__: JSON.stringify(keys) },
+  minify: MINIFY,
   logLevel: 'warning',
-})
+}
+const builds = [
+  {
+    ...common,
+    entryPoints: [join(here, 'src/index.ts')],
+    outfile: join(dist, 'index.js'),
+    banner: { js: `// playmate ${manifest.version}` },
+    define: { __PLAYMATE_KEYS__: JSON.stringify(keys) },
+  },
+  {
+    // three.js and three-vrm: about a megabyte, so it stays out of index.js
+    // and is imported the first time her page opens.
+    ...common,
+    entryPoints: [join(here, 'src/viewer/index.ts')],
+    outfile: join(dist, 'viewer.mjs'),
+    banner: { js: `// playmate ${manifest.version} viewer: three.js (MIT), three-vrm (MIT, pixiv Inc.)` },
+  },
+]
+
+// The emulator (8 MB, bundles three.js) ships as its own file and is loaded on
+// demand, so it never weighs on the plugin's startup.
+const emuDir = join(here, 'node_modules/osr-emu')
+const emu = readFileSync(join(emuDir, 'dist/osr-emu.dist.module.min.js'))
+const emuLicense = readFileSync(join(emuDir, 'LICENSE'))
+// osr-emu and the viewer bundle three.js, whose licence has to travel with them.
+const threeLicense = readFileSync(join(here, 'node_modules/three/LICENSE'))
+const vrmLicense = readFileSync(join(here, 'node_modules/@pixiv/three-vrm/LICENSE'))
+const extras = [
+  ['osr-emu.mjs', emu],
+  ['osr-emu.LICENSE.txt', emuLicense],
+  ['three.LICENSE.txt', threeLicense],
+  ['three-vrm.LICENSE.txt', vrmLicense],
+]
+for (const [name, data] of extras)
+  writeFileSync(join(dist, name), data)
+// dist/ is a whole plugin folder, so playhound can load it as one.
+copyFileSync(join(here, 'manifest.json'), join(dist, 'manifest.json'))
+
+if (WATCH) {
+  const stamp = () => new Date().toLocaleTimeString()
+  for (const b of builds) {
+    const name = b.outfile.split(/[\\/]/).pop()
+    const c = await esbuild.context({
+      ...b,
+      plugins: [{
+        name: 'say',
+        setup(build) {
+          build.onEnd((r) => {
+            if (!r.errors.length)
+              console.log(`${stamp()} ${name} built`)
+          })
+        },
+      }],
+    })
+    await c.watch()
+  }
+  console.log(`Watching src/. Load ${dist} in playhound: Settings → Plugins → Load from folder…${baked ? ' (dist/ has your built-in keys: don\'t share it)' : ''}`)
+}
+else {
+  await Promise.all(builds.map(b => esbuild.build(b)))
+}
 
 // ─── zip (deflate, no zip64) ─────────────────────────────────────────────────
 function zip(files) {
@@ -111,31 +175,21 @@ function zip(files) {
   return Buffer.concat([...locals, cd, end])
 }
 
-// The emulator (8 MB, bundles three.js) ships as its own file and is loaded on
-// demand, so it never weighs on the plugin's startup.
-const emuDir = join(here, 'node_modules/osr-emu')
-const emu = readFileSync(join(emuDir, 'dist/osr-emu.dist.module.min.js'))
-const emuLicense = readFileSync(join(emuDir, 'LICENSE'))
-// osr-emu bundles three.js, whose licence has to travel with it.
-const threeLicense = readFileSync(join(here, 'node_modules/three/LICENSE'))
-mkdirSync(join(here, 'dist'), { recursive: true })
-writeFileSync(join(here, 'dist/osr-emu.mjs'), emu)
-writeFileSync(join(here, 'dist/osr-emu.LICENSE.txt'), emuLicense)
-writeFileSync(join(here, 'dist/three.LICENSE.txt'), threeLicense)
-const out = zip([
-  ['manifest.json', readFileSync(join(here, 'manifest.json'))],
-  ['index.js', readFileSync(join(here, 'dist/index.js'))],
-  ['osr-emu.mjs', emu],
-  ['osr-emu.LICENSE.txt', emuLicense],
-  ['three.LICENSE.txt', threeLicense],
-])
-if (PUBLIC) {
-  mkdirSync(join(here, 'release'), { recursive: true })
-  writeFileSync(join(here, 'release', `playmate-${manifest.version}.zip`), out)
-  // The store in playhound reads this to show the plugin before downloading it.
-  writeFileSync(join(here, 'release', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+if (!WATCH) {
+  const out = zip([
+    ['manifest.json', readFileSync(join(here, 'manifest.json'))],
+    ['index.js', readFileSync(join(dist, 'index.js'))],
+    ['viewer.mjs', readFileSync(join(dist, 'viewer.mjs'))],
+    ...extras,
+  ])
+  if (PUBLIC) {
+    mkdirSync(join(here, 'release'), { recursive: true })
+    writeFileSync(join(here, 'release', `playmate-${manifest.version}.zip`), out)
+    // The store in playhound reads this to show the plugin before downloading it.
+    writeFileSync(join(here, 'release', 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  }
+  else {
+    writeFileSync(join(here, 'playmate.zip'), out)
+  }
+  console.log(`playmate.zip: ${out.length} bytes (v${manifest.version}), ${baked} built-in key${baked === 1 ? '' : 's'}${baked ? ' (do not share this zip)' : ''}`)
 }
-else {
-  writeFileSync(join(here, 'playmate.zip'), out)
-}
-console.log(`playmate.zip: ${out.length} bytes (v${manifest.version}), ${baked} built-in key${baked === 1 ? '' : 's'}${baked ? ' (do not share this zip)' : ''}`)

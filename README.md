@@ -10,7 +10,7 @@ In playhound: **Settings → Plugins**. playmate is in the plugin list there: cl
 
 Then open its panel (the Plugins drawer on the right), and set it up in Settings → Plugins → playmate.
 
-It asks to move your device (the stroke generator), see what plays (the video, its script, and a snapshot when you let her see it), play and pause videos and read your library (for **Let her pick videos**), and connect to servers (the brain, the voice and the speech input you set up).
+It asks to move your device (the stroke generator), see what plays (the video, its script, and a snapshot when you let her see it), play and pause videos and read your library (for **Let her pick videos**), connect to servers (the brain, the voice and the speech input you set up), and show its own page (her 3D model).
 
 ## What it needs
 
@@ -74,6 +74,20 @@ With **Let her pick videos** on, she can put on scripted videos from your librar
 
 **Privacy:** with a cloud brain, what you write, her character, the library overview and the titles she puts on, and any snapshots all go to that service. With a local brain they stay on your PC.
 
+## Her page: a 3D model (new in 0.4.0)
+
+playmate has its own page in playhound's left nav (the figure icon, or **See her** in the panel). It shows a VRM model that moves with every stroke the device is sent: from playmate, a script, a mood, anything. Her lips move with her voice.
+
+- **Standing, toy in hand** (the default): she stands facing you and breathes. Her right hand holds the toy (a sleeve in a case, drawn by playmate: no model file) and goes up and down with the stroke. The toy can stand upright, point towards you, or be hidden. Twist, roll, pitch, surge and sway turn and move it. This works with any VRM model and needs no animation files.
+- **A clip:** pick a BVH animation instead. playmate finds the stroke in it (the hips' rhythm) and sets the clip's time from the stroke position, so her body moves with the device instead of the clock. About half of the spicy clips have a stroke it can follow. When her hips don't stroke but a hand does (sitting and stroking), the toy goes in that hand, opening first, and the hand follows the stroke. You can put the toy in either hand or take it away, per clip. The rest (kisses, idles) just play. **Flip** turns a clip's stroke the other way round when it looks backwards. **☆ Star** the clips that look good: they come first in the list, and a switch hides the rest. Many of the clips don't suit this (half of a couple with no one there, idles), so finding the good ones is up to you: **Copy the starred list** (under **Models & clips**) and share it, and good lists can become the built-in picks everyone sees first.
+- **Looks at you:** her head and eyes follow the camera, standing or in a clip, as far as a neck turns. Switch it off to see a clip's own head movement.
+- **Lip sync** reads her voice as it plays: how loud, and roughly which vowel. Nothing extra is sent anywhere.
+- **Her volume** (the slider in her panel, also in her settings): her voice only, 0–150%. The video and playhound keep their own volume, and her lips still move when she's turned down.
+- **Models:** add your own `.vrm` files (VRM 0.x or 1.0, from VRoid Hub, Booth and the like). They're kept in playhound's storage on this computer. A VRM file carries its own usage terms. When a model's terms say sexual use isn't allowed, the page says so; it still works, and it's your call.
+- **Clips and models from test157t:** the page lists the [Spicy VRM Animations](https://github.com/test157t/Spicy-VRM-Animations) and the [VRM Assets Pack](https://github.com/test157t/VRM-Assets-Pack-For-Silly-Tavern) by [test157t](https://github.com/test157t), made for SillyTavern's VRM extension, plus the pack's six example models. **playmate doesn't include them.** Each clip is downloaded from GitHub the first time you pick it, then kept. A model is downloaded when you press Get. All credit for them goes to their authors. You can also add your own `.bvh` clips (VRM bone names, as SillyTavern's VRM extension uses).
+
+The 3D part (three.js and three-vrm, about 800 KB) is loaded only when the page first opens.
+
 ## Characters
 
 Two out of the box, the same character in two languages: **Maki (EN)** and **Маки** (Russian). Edit them in the panel under **Prompts**, add your own, and give each a voice and a language. The main prompt (shared by all characters) is editable too. The technical rules (tags, format) are separate and fixed, so editing the text can't break them.
@@ -85,15 +99,16 @@ A few of her own, in playhound's **Stats → Achievements**: your first session,
 ## Build
 
     npm install
-    npm run build          # dist/index.js and playmate.zip, for your own use
+    npm run build          # dist/ (a plugin folder) and playmate.zip, for your own use
+    npm run dev            # dist/ again on every save: load it in playhound with Settings → Plugins → Load from folder…
     npm run build:public   # release/playmate-<version>.zip and release/manifest.json
     npm test
     npm run typecheck
 
-`npm run build` bakes any keys in a local `.env` (`VENICE_API_KEY`, `ABLITERATION_API_KEY`, `FISH_API_KEY`) into `playmate.zip` as built-in keys, which is handy for your own copy. **Never share that zip.** `build:public` ignores `.env`.
+`npm run build` and `npm run dev` bake any keys in a local `.env` (`VENICE_API_KEY`, `ABLITERATION_API_KEY`, `FISH_API_KEY`) into `playmate.zip` and `dist/` as built-in keys, which is handy for your own copy. **Never share that zip or `dist/`.** `build:public` ignores `.env`.
 
 ## Licence
 
 MIT. Use and share it at your own risk; it's adult software that moves a device.
 
-The Axes preview includes the OSR emulator, [osr-emu](https://github.com/ayvasoftware/osr-emu) (MIT, its licence is in the zip as `osr-emu.LICENSE.txt`).
+The Axes preview includes the OSR emulator, [osr-emu](https://github.com/ayvasoftware/osr-emu) (MIT, its licence is in the zip as `osr-emu.LICENSE.txt`). Her page includes [three.js](https://threejs.org) (MIT, `three.LICENSE.txt`) and [three-vrm](https://github.com/pixiv/three-vrm) by pixiv (MIT, `three-vrm.LICENSE.txt`). The animations and models it can download from test157t's repositories are not part of playmate and keep their authors' terms.
