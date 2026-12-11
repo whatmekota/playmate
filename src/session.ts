@@ -79,6 +79,10 @@ const LOG_MAX = 200
 const AXIS_TEST_MS = 4000
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
+const HELD_HINT = "playhound is holding the device after a Stop or its app lock. Press Take back, then Allow (in playhound's pop-up, or its Motion panel)."
+/** How long a refused Start or Take back is retried, so an Allow in playhound is enough. */
+const RETAKE_MS = 60_000
+
 export class Playmate {
   running = false
   control: MotionControl | null = null
@@ -144,6 +148,7 @@ export class Playmate {
   private finalSent = false
   private voiceFailUntil = 0
   private tickTimer: ReturnType<typeof setInterval>
+  private retakeUntil = 0
   private listeners = new Set<() => void>()
   private emitQueued = false
 
@@ -703,6 +708,37 @@ export class Playmate {
     }
   }
 
+  /**
+   * Why the extra axes can or can't move now, in words for the user, so he needn't ask her; null while the feature is off.
+   * playhound only says "no" to a take, not why, so a refusal after a Stop and after the app lock read the same.
+   */
+  axisNote(): { ok: boolean, text: string } | null {
+    if (!this.settings().extraAxes)
+      return null
+    const no = (text: string) => ({ ok: false, text })
+    if (this.ctx.safety.panicked())
+      return no("Axes can't move: playhound is stopped (panic). Resume it there first.")
+    if (!this.ctx.motion.readout().device)
+      return no("Axes can't move: no device connected in playhound.")
+    if (!this.axisOut.available)
+      return no("Axes can't move: playhound offers none. Switch them on in its Device settings (only a TCode device has them).")
+    const on = AXIS_KEYS.filter(k => this.modelConfig()[k].on)
+    if (!on.length)
+      return no("Axes can't move: they are all switched off here. Switch them on under Axes.")
+    const can = on.filter(k => this.axisOut.canDrive(k))
+    const cannot = on.filter(k => !can.includes(k))
+    if (!can.length)
+      return no(`Axes can't move: ${cannot.join(', ')} ${cannot.length > 1 ? 'are' : 'is'} off in playhound's Device settings.`)
+    if (this.motionLost)
+      return no(`Axes can't move. ${HELD_HINT}`)
+    if (this.safeHold)
+      return no('Axes stopped by your safe word.')
+    if (this.scriptBusy())
+      return no("Axes follow the video's script now, not her.")
+    const text = `Axes on: ${can.join(', ')}.`
+    return cannot.length ? no(`${text} Off in playhound's Device settings: ${cannot.join(', ')}.`) : { ok: true, text }
+  }
+
   /** A test would move this axis: the switches are on and nothing else has the device. Not over her own moves either, the test would overwrite the axis and then still it. */
   canTestAxis(key: AxisKey): boolean {
     return !!this.modelConfig()[key]?.on && this.axesActive() && !this.ctx.safety.panicked() && !this.safeHold && this.edgeUntil <= Date.now() && !this.scriptBusy() && !this.axisRuns(key)
@@ -843,11 +879,26 @@ export class Playmate {
     return true
   }
 
+  /** Refused at his own Start or Take back: take the device as soon as he allows it in playhound. Never after a Stop mid-session. */
+  private retake() {
+    if (Date.now() >= this.retakeUntil || this.control?.active || this.ctx.safety.panicked())
+      return
+    const c = this.ctx.motion.take()
+    if (!c)
+      return
+    this.retakeUntil = 0
+    this.control = c
+    this.pushMotion()
+    this.sys('Allowed in playhound: she has the device now')
+    this.emit()
+  }
+
   private take(again = false) {
     const c = this.ctx.motion.take()
     this.control = c
+    this.retakeUntil = c ? 0 : Date.now() + RETAKE_MS
     if (!c) {
-      this.sys('Could not take the stroke generator. After a Stop in playhound, press Start or Allow there, then try again.', true)
+      this.sys(HELD_HINT, true)
     }
     else {
       this.pushMotion()
@@ -1248,6 +1299,7 @@ export class Playmate {
     this.guardAxes()
     if (!this.running || this.safeHold)
       return
+    this.retake()
     const s = this.settings()
     const now = Date.now()
     if (s.lead && s.sessionMinutes > 0 && now - this.startedAt >= this.sessionMin() * 60_000 && !this.finalSent) {

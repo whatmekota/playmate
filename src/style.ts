@@ -31,6 +31,8 @@ export const CSS = `
 .pm-dot[data-s=ok] { background: var(--ok); }
 .pm-dot[data-s=busy] { background: var(--info); }
 .pm-dot[data-s=warn] { background: var(--warn); }
+.pm-axes-note { background: none; border: 0; padding: 0; text-align: left; font: inherit; font-size: 11.5px; color: var(--text-muted); cursor: pointer; }
+.pm-axes-note[data-s=warn] { color: var(--warn); }
 .pm-dot[data-s=bad] { background: var(--danger); }
 .pm-motion { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-radius: var(--radius-md, 10px); background: var(--bg-850); border: 1px solid var(--border); }
 .pm-meter { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

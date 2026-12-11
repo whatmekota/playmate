@@ -1350,5 +1350,125 @@ test('when playhound will not hand over the stroke, she says what to press there
   pm.start()
   const said = pm.log.find(e => e.who === 'sys' && e.error)
   pm.dispose()
-  assert.match(JSON.stringify(said?.parts ?? []), /After a Stop in playhound, press Start or Allow there/)
+  assert.match(JSON.stringify(said?.parts ?? []), /app lock.*Press Take back, then Allow.*Motion panel/)
 })
+
+/** The note with roll switched on here, after `change` has set the host up. */
+function noteWith(change: (s: ReturnType<typeof axisSession>) => void = () => {}, out = new RecordingAxisOutput()) {
+  const s = axisSession({ extraAxes: true }, out)
+  s.pm.setAxisLimits('roll', { on: true })
+  change(s)
+  const note = s.pm.axisNote()
+  s.pm.dispose()
+  return note
+}
+
+test('the axis note stays away while extra axes are switched off', () => {
+  const { pm } = axisSession({ extraAxes: false })
+  assert.equal(pm.axisNote(), null)
+  pm.dispose()
+})
+
+test('the axis note names the axes she can use', () => {
+  assert.deepEqual(noteWith(), { ok: true, text: 'Axes on: roll.' })
+})
+
+test('the axis note says there is no device', () => {
+  const note = noteWith(s => (s.ctx.motion.readout = () => ({ spm: 0, depth: 0, pos: 0.5, maxSpm: 150, device: false })))
+  assert.equal(note?.ok, false)
+  assert.match(note!.text, /no device connected in playhound/)
+})
+
+test('the axis note says playhound offers no axes', () => {
+  const note = noteWith(undefined, new RecordingAxisOutput({ available: false }))
+  assert.match(note!.text, /switch them on in its Device settings.*TCode/i)
+})
+
+test('the axis note says when every axis is off here', () => {
+  const { pm } = axisSession()
+  assert.match(pm.axisNote()!.text, /switched off here.*under Axes/)
+  pm.dispose()
+})
+
+test('the axis note names the axes switched off in playhound', () => {
+  const none = new RecordingAxisOutput()
+  none.canDrive = () => false
+  assert.match(noteWith(undefined, none)!.text, /roll .*off in playhound's Device settings/i)
+  const some = new RecordingAxisOutput()
+  some.canDrive = ((a: string) => a === 'roll') as typeof some.canDrive
+  const note = noteWith(s => s.pm.setAxisLimits('pitch', { on: true }), some)
+  assert.deepEqual(note, { ok: false, text: "Axes on: roll. Off in playhound's Device settings: pitch." })
+})
+
+test('the axis note says playhound is not letting playmate move, and where Allow is', () => {
+  const note = noteWith((s) => {
+    s.ctx.motion.take = () => null
+    s.pm.start()
+  })
+  assert.equal(note?.ok, false)
+  assert.match(note!.text, /app lock.*Press Take back, then Allow.*Motion panel/)
+})
+
+test('the axis note puts panic first', () => {
+  assert.match(noteWith(s => (s.ctx.safety.panicked = () => true))!.text, /panic/)
+})
+
+/** A started session whose host says no until `allow()`. */
+function refused() {
+  const f = fakeCtx(idle)
+  const give = f.ctx.motion.take
+  let takes = 0
+  f.ctx.motion.take = () => (takes++, null)
+  const pm = new Playmate(f.ctx, { tickMs: 1e9 })
+  pm.start()
+  return {
+    pm,
+    allow: () => (f.ctx.motion.take = () => (takes++, give())),
+    tick: () => (pm as unknown as { tick: () => void }).tick(),
+    takes: () => takes,
+  }
+}
+
+test('after a refused Start, she takes the device once playhound allows it', () => {
+  const s = refused()
+  s.tick()
+  assert.equal(s.pm.motionLost, true)
+  s.allow()
+  s.tick()
+  const lost = s.pm.motionLost
+  const takes = s.takes()
+  s.tick()
+  const again = s.takes()
+  s.pm.dispose()
+  assert.equal(lost, false)
+  assert.equal(again, takes)
+})
+
+test('a refused Start is only retried for a minute', () => {
+  const s = refused()
+  const now = Date.now
+  Date.now = () => now() + 61_000
+  try {
+    s.allow()
+    s.tick()
+    assert.equal(s.pm.motionLost, true)
+  }
+  finally {
+    Date.now = now
+    s.pm.dispose()
+  }
+})
+
+test('control lost during a session, as to a Stop, is not taken back by itself', () => {
+  const f = fakeCtx(idle)
+  const control = { active: true, set: () => {}, hold: () => {}, release: () => {} }
+  let takes = 0
+  f.ctx.motion.take = () => (takes++, control)
+  const pm = new Playmate(f.ctx, { tickMs: 1e9 })
+  pm.start()
+  control.active = false
+  ;(pm as unknown as { tick: () => void }).tick()
+  pm.dispose()
+  assert.equal(takes, 1)
+})
+

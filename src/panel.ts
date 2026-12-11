@@ -364,9 +364,14 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
   const clearLink = h('button', { class: 'pm-link', type: 'button', text: 'Clear log' })
   const saveAudio = h('button', { class: 'pm-link', type: 'button', text: 'Save audio', title: 'The last two minutes of her voice exactly as Fish sent it, as a WAV file' })
 
+  // Why the extra axes can or can't move; opens the Axes view.
+  const axesNote = h('button', { class: 'pm-axes-note', type: 'button' })
+  axesNote.addEventListener('click', toAxes)
+
   const wrap = h('div', { class: 'pm-view' },
     h('div', { class: 'pm-row' }, startBtn, retakeBtn, charSel, lead),
     status,
+    axesNote,
     volRow,
     motion,
     log,
@@ -560,6 +565,10 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
     const d = pm.safeHold ? ['warn', 'safe word'] : pm.motionLost ? ['warn', 'motion lost'] : !r.device ? ['', 'no device'] : pm.control?.active ? ['ok', 'device'] : ['', 'device idle']
     devDot.dataset.s = d[0]
     devText.textContent = d[1]
+    const note = pm.axisNote()
+    axesNote.style.display = note ? '' : 'none'
+    axesNote.textContent = note?.text ?? ''
+    axesNote.dataset.s = note?.ok ? 'ok' : 'warn'
 
     const lim = pm.limits()
     const m = pm.motion
@@ -1228,7 +1237,8 @@ function axesView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat: (
 
   const render = () => {
     const info = pm.axisInfo()
-    const msgs = [!info.masterOn && 'Extra axes are off. Switch them on in Settings.', !info.available && "No axis output right now. Connect your device and switch its axes on in playhound's device settings (this also needs a playhound version with axis support)."].filter(Boolean) as string[]
+    const note = pm.axisNote()
+    const msgs = [!info.masterOn && 'Extra axes are off. Switch them on in Settings.', !!note && !note.ok && note.text].filter(Boolean) as string[]
     // Rewritten only when the words change, so a screen reader does not repeat itself.
     if (msgs.join('|') !== shown) {
       shown = msgs.join('|')
