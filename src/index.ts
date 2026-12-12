@@ -3,6 +3,7 @@ import { mountPanel } from './panel'
 import { Playmate } from './session'
 import { fields } from './settings'
 import { FIGURE_ICON, mountPage } from './stage/page'
+import { mountMini } from './stage/mini'
 import { PAGE_CSS } from './stage/style'
 import { CSS } from './style'
 
@@ -39,6 +40,9 @@ export default async function activate(ctx: PluginContext) {
   ctx.ui.panel({ title: 'playmate', icon: ICON, mount: el => mountPanel(el, pm, ctx) })
   // Her page: a 3D model moving with the stroke (three.js loads when it first opens).
   ctx.ui.page({ title: 'playmate', icon: FIGURE_ICON, mount: el => mountPage(el, pm, ctx) })
+  // And floating over any view, like the emulator (playhound 2.4.6 and newer).
+  if (typeof ctx.ui.floating === 'function')
+    ctx.ui.floating({ title: 'playmate', icon: FIGURE_ICON, size: { w: 240, h: 340 }, mount: el => mountMini(el, pm, ctx) })
 
   const offPanic = ctx.safety.onPanic(() => pm.panic())
   // Voice settings changed: check the voice again (debounced; keys are typed).

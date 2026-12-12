@@ -1,7 +1,8 @@
 import type { Playmate } from '../session'
 import type { PluginContext } from '../types'
-import type { ClipInfo, ClipToy, CreateViewer, ToyMode, Viewer, ViewerInput } from '../viewer/api'
+import type { ClipInfo, ClipSpec, ClipToy, CreateViewer, ToyMode, Viewer, ViewerInput } from '../viewer/api'
 import type { Catalog, ClipKey, ModelEntry, Prefs, SourceId } from './library'
+import { emitPrefs } from './bus'
 import { AxisFollower } from './follow'
 import { AUTHOR, AUTHOR_URL, clipKey, Library, parseKey, repoUrl, SOURCES } from './library'
 import { LipSync } from './lipsync'
@@ -22,7 +23,8 @@ export const VIEWER_ASSET = 'viewer.mjs'
 export const FIGURE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="3.2" r="1.8"/><path d="M4.2 6.6c1.2.5 2.4.7 3.8.7s2.6-.2 3.8-.7"/><path d="M8 7.3v3.4l-2 4"/><path d="M8 10.7l2 4"/></svg>'
 
 let viewerModule: Promise<CreateViewer> | null = null
-function loadViewer(url: string): Promise<CreateViewer> {
+/** The viewer module, imported once (her page and the floating view share it). */
+export function loadViewer(url: string): Promise<CreateViewer> {
   if (!viewerModule) {
     viewerModule = import(/* @vite-ignore */ url).then((m: { createViewer?: CreateViewer }) => {
       if (typeof m.createViewer !== 'function')
@@ -64,6 +66,42 @@ const clipLabel = (name: string) => name.replace(/\.bvh$/i, '')
 /** Clips picked as good ones, listed first for everyone, with which way round each plays. */
 const PICKED = new Map((PICKS.picks as { key: string, flip?: boolean }[]).map(p => [p.key, !!p.flip]))
 
+/** Whether a clip plays turned round: the user's choice, else the pick's. */
+export function flipFor(prefs: Prefs | null, key: string): boolean {
+  if (prefs && key in prefs.flips)
+    return !!prefs.flips[key]
+  return PICKED.get(key) ?? false
+}
+
+/**
+ * A clip made ready for the viewer: its hips track, its rest pose, and where
+ * its stroke is (its partner in a pair says which way is "in", and lends its
+ * rhythm when this one hardly moves). Throws with why it can't play.
+ */
+export async function clipSpecFor(lib: Library, key: ClipKey, own: string[], catalog: Catalog | null): Promise<ClipSpec> {
+  const k = parseKey(key)
+  if (!k)
+    throw new Error('that clip can\'t be found')
+  const text = await lib.clipText(key)
+  if (!text)
+    throw new Error('it isn\'t here any more')
+  const track = hipsTrack(text)
+  const rest = restHips(text)
+  if (!track || !rest)
+    throw new Error('it isn\'t a BVH clip this can read')
+  let partner = null
+  const pn = partnerName(k.name)
+  const inList = pn && (k.from === 'own' ? own.includes(pn) : catalog?.clips[k.from].includes(pn))
+  if (pn && inList) {
+    try {
+      const pt = await lib.clipText(clipKey(k.from, pn))
+      partner = pt ? hipsTrack(pt) : null
+    }
+    catch {}
+  }
+  return { text, map: findStroke(track, clipRole(k.name), partner), bind: track.bind, rest }
+}
+
 export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): () => void {
   const lib = new Library(ctx.storage, ctx.net.fetch)
   const follower = new AxisFollower()
@@ -101,6 +139,9 @@ export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
   const ties = h('span', { class: 'pmv-ties' })
   const resetBtn = h('button', { class: 'pmv-btn', type: 'button', text: 'Reset view', title: 'Back to the front, whole body' })
   const moreBtn = h('button', { 'class': 'pmv-btn', 'type': 'button', 'text': 'Models & clips', 'aria-expanded': 'false' })
+  // Her in a floating window over any view (playhound 2.4.6 and newer).
+  const canFloat = typeof ctx.ui.floating === 'function' && typeof ctx.ui.openFloating === 'function'
+  const floatBtn = canFloat ? h('button', { 'class': 'pmv-btn pmv-chip', 'type': 'button', 'aria-pressed': 'false', 'title': 'Her in a small window that stays over the player and every other view', 'text': 'Float' }) : null
   const status = h('div', { 'class': 'pmv-status', 'role': 'status', 'aria-live': 'polite' })
   const notice = h('div', { class: 'pmv-notice' })
   const credit = h('div', { class: 'pmv-credit' })
@@ -172,6 +213,7 @@ export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
     ties,
     h('span', { class: 'pmv-grow' }),
     lookBtn,
+    floatBtn,
     resetBtn,
     moreBtn,
   )
@@ -300,14 +342,15 @@ export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
 
   /** Whether a clip plays turned round: the user's choice, else the pick's. */
   function flipOf(key: string): boolean {
-    if (prefs && key in prefs.flips)
-      return !!prefs.flips[key]
-    return PICKED.get(key) ?? false
+    return flipFor(prefs, key)
   }
 
   async function savePrefs() {
-    if (prefs)
-      await lib.setPrefs(prefs).catch(e => ctx.log('prefs not saved', e))
+    if (!prefs)
+      return
+    // The floating view follows what's shown here.
+    emitPrefs(prefs)
+    await lib.setPrefs(prefs).catch(e => ctx.log('prefs not saved', e))
   }
 
   // ─── Picking ────────────────────────────────────────────────────────────
@@ -354,36 +397,15 @@ export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
     const remote = k.from !== 'own' && !saved.has(key)
     say(remote ? `Getting ${clipLabel(k.name)} from GitHub…` : `Loading ${clipLabel(k.name)}…`)
     try {
-      const text = await lib.clipText(key)
+      const spec = await clipSpecFor(lib, key, own, catalog)
       if (gen !== clipGen || !alive)
         return
-      if (!text)
-        throw new Error('it isn\'t here any more')
       if (remote) {
         saved = await lib.savedClips()
         fillClips()
       }
-      const track = hipsTrack(text)
-      const rest = restHips(text)
-      if (!track || !rest)
-        throw new Error('it isn\'t a BVH clip this can read')
-      // Its partner in a pair says which way is "in" (and lends its rhythm
-      // when this one hardly moves).
-      let partner = null
-      const pn = partnerName(k.name)
-      const inList = pn && (k.from === 'own' ? own.includes(pn) : catalog?.clips[k.from].includes(pn))
-      if (pn && inList) {
-        try {
-          const pt = await lib.clipText(clipKey(k.from, pn))
-          partner = pt ? hipsTrack(pt) : null
-        }
-        catch {}
-        if (gen !== clipGen || !alive)
-          return
-      }
-      const map = findStroke(track, clipRole(k.name), partner)
       viewer.setFlip(flipOf(key))
-      showTies(viewer.setClip({ text, map, bind: track.bind, rest }, clipToyOf(key)))
+      showTies(viewer.setClip(spec, clipToyOf(key)))
       say('')
       showControls()
     }
@@ -543,6 +565,20 @@ export function mountPage(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
     }
   })
   resetBtn.addEventListener('click', () => viewer?.resetCamera())
+  if (floatBtn) {
+    const showFloat = () => floatBtn.setAttribute('aria-pressed', String(!!ctx.ui.floatingOpen?.()))
+    floatBtn.addEventListener('click', () => {
+      if (ctx.ui.floatingOpen?.())
+        ctx.ui.closeFloating?.()
+      else
+        ctx.ui.openFloating?.()
+      showFloat()
+    })
+    showFloat()
+    const off = ctx.ui.onFloatingChange?.(showFloat)
+    if (off)
+      cleanups.push(off)
+  }
   moreBtn.addEventListener('click', () => openDrawer(drawer.hidden))
   listBtn.addEventListener('click', () => void getList())
   forgetBtn.addEventListener('click', async () => {

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { emitPrefs, onPrefs } from '../src/stage/bus.ts'
 import { AxisFollower } from '../src/stage/follow.ts'
-import { Library } from '../src/stage/library.ts'
+import { DEFAULT_PREFS, Library } from '../src/stage/library.ts'
 import { LipSync, openness, SHUT, vowels } from '../src/stage/lipsync.ts'
+import { flipFor } from '../src/stage/page.ts'
 import { clipRole, findStroke, hipsTrack, partnerName, restHips, strokeTime } from '../src/stage/stroke.ts'
 import { modelTerms, termsNotice } from '../src/stage/terms.ts'
 import { findHandStrokes, strokingHand } from '../src/viewer/hands.ts'
@@ -198,4 +200,31 @@ test('library: models must be VRM files; clips download once and are kept', asyn
   assert.match(urls[1], /mirrorp%20f\.bvh$/)
   await lib.clearSavedClips()
   assert.equal((await lib.savedClips()).size, 0)
+})
+
+test('the floating view hears each saved change from her page, as a copy', () => {
+  const heard: string[] = []
+  const off = onPrefs(p => heard.push(`${p.model}|${p.clip}`))
+  const prefs = { ...DEFAULT_PREFS, flips: {}, clipToys: {}, stars: [], model: 'm1', clip: null }
+  emitPrefs(prefs)
+  // A copy: changing what was sent doesn't change what was heard.
+  let got: typeof prefs | null = null
+  const off2 = onPrefs((p) => {
+    got = p as typeof prefs
+  })
+  emitPrefs({ ...prefs, model: 'm2' })
+  ;(got as unknown as { model: string }).model = 'changed'
+  assert.deepEqual(heard, ['m1|null', 'm2|null'])
+  off()
+  off2()
+  emitPrefs(prefs)
+  assert.equal(heard.length, 2)
+})
+
+test('a clip plays turned round when the user turned it', () => {
+  const prefs = { ...DEFAULT_PREFS, flips: { 'own:a.bvh': true, 'own:b.bvh': false }, clipToys: {}, stars: [] }
+  assert.equal(flipFor(prefs, 'own:a.bvh'), true)
+  assert.equal(flipFor(prefs, 'own:b.bvh'), false)
+  assert.equal(flipFor(prefs, 'own:c.bvh'), false)
+  assert.equal(flipFor(null, 'own:c.bvh'), false)
 })

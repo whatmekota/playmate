@@ -34,6 +34,14 @@ export const PAGE_CSS = `
 .pmv-empty-card { max-width: 420px; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: var(--radius-md, 10px); background: var(--bg-850, var(--bg-800)); border: 1px solid var(--border); }
 .pmv-empty-card p { margin: 0; color: var(--text-muted); line-height: 1.45; }
 .pmv-empty-title { font-size: 14px; font-weight: 600; }
+/* The floating view (mini.ts): just her, filling a small window. */
+.pmv.pmv-mini { min-height: 0; }
+.pmv-mini-status { position: absolute; left: 8px; bottom: 6px; right: 8px; font-size: 11.5px; color: var(--text-muted); pointer-events: none; }
+.pmv-mini-status:empty { display: none; }
+.pmv-mini-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px; text-align: center; }
+.pmv-mini-empty[hidden] { display: none; }
+.pmv-mini-empty p { margin: 0; color: var(--text-muted); line-height: 1.4; }
+.pmv-mini-empty .pmv-btn { padding: 0 12px; cursor: pointer; }
 .pmv-drawer { position: absolute; top: 46px; right: 10px; bottom: 10px; width: min(360px, calc(100% - 20px)); display: flex; flex-direction: column; gap: 14px; padding: 12px 14px; overflow: auto; border-radius: var(--radius-md, 10px); background: var(--bg-850, var(--bg-800)); border: 1px solid var(--border); box-shadow: 0 8px 30px rgba(0,0,0,.35); }
 .pmv-drawer[hidden] { display: none; }
 .pmv-drawer section { display: flex; flex-direction: column; gap: 8px; }

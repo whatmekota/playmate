@@ -191,6 +191,19 @@ export interface PanelDef {
  */
 export type PageDef = PanelDef
 
+/** A floating window over any view, like playhound's OSR emulator (API 15, playhound 2.4.6). */
+export interface FloatingDef {
+  title?: string
+  /** An inline SVG drawn in currentColor, about 16×16. */
+  icon?: string
+  /** Build the window's DOM into `el`; return a cleanup. Called when it opens, the cleanup when it closes. */
+  mount: (el: HTMLElement) => void | (() => void)
+  /** Its first size, CSS px. */
+  size?: { w: number, h: number }
+  /** Width over height, kept while resizing. */
+  aspect?: number
+}
+
 /**
  * What the main stage shows: one of playhound's own views, or a plugin's page
  * as `plugin:<id>`.
@@ -838,6 +851,13 @@ export interface PluginContext {
     overlay: (def: OverlayDef) => () => void
     /** CSS for the plugin's own DOM; removed when it is switched off. */
     style: (css: string) => void
+    /** The plugin's floating window (API 15). Absent before playhound 2.4.6: check first. */
+    floating?: (def: FloatingDef) => void
+    openFloating?: () => void
+    closeFloating?: () => void
+    floatingOpen?: () => boolean
+    /** When the floating window opens or closes; returns an unsubscribe. */
+    onFloatingChange?: (fn: (open: boolean) => void) => () => void
     /**
      * The theme ('dark', 'light', 'catppuccin', 'dracula'…), also on <html>
      * as `data-theme`. Its colours are the CSS variables (`--text`,
