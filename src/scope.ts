@@ -32,6 +32,20 @@ export function advance(samples: Sample[], now: number, pos: () => number): void
     samples.shift()
 }
 
+/** Below this the voice's peak is silence. */
+const VOICE_FLOOR = 0.004
+/** A position this close to the one before it is the stroke held still, not moved. */
+const MOVE_EPS = 0.0005
+
+/**
+ * Nothing left to draw: the stroke hasn't moved and her voice hasn't sounded
+ * for a whole window, so the trace is one flat line and the voice strip is
+ * empty, and every further frame would be the same picture.
+ */
+export function atRest(now: number, lastMove: number, lastVoice: number, speaking: boolean): boolean {
+  return !speaking && now - lastMove > WINDOW_MS && now - lastVoice > WINDOW_MS
+}
+
 export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop: () => void } {
   const trace = document.createElement('canvas')
   trace.className = 'pm-trace'
@@ -44,16 +58,32 @@ export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop
   el.append(trace, spec)
 
   const samples: Sample[] = []
+  const posNow = () => ctx.motion.axes().L0 ?? ctx.motion.readout().pos
+  /** When the stroke last moved and her voice last sounded: with both long ago the loop rests. */
+  let lastMove = -Infinity
+  let lastVoice = -Infinity
   const offAxis = ctx.motion.onAxis((axis, p) => {
-    if (axis === 'L0')
-      samples.push({ t: performance.now(), p })
+    if (axis !== 'L0')
+      return
+    const t = performance.now()
+    const prev = samples.at(-1)
+    if (!prev || Math.abs(p - prev.p) > MOVE_EPS)
+      lastMove = t
+    // Asleep, the trace stopped at its last frame: carry the flat line up to now before the new point.
+    if (!raf)
+      advance(samples, t, posNow)
+    samples.push({ t, p })
+    wake()
   })
   let colors = { accent: '#d946ef', grid: 'rgba(255,255,255,.07)', voice: [190, 150, 200] as number[] }
   let wave: Float32Array<ArrayBuffer> | null = null
   let raf = 0
   let lastT = 0
   let carry = 0
-  let frame = 0
+  let stopped = false
+  let coloursRead = false
+  /** Each canvas's size, from the ResizeObserver: no layout is read while drawing. */
+  const sizes = new Map<HTMLCanvasElement, { w: number, h: number, dpr: number }>()
 
   function readColors() {
     const cs = getComputedStyle(el)
@@ -65,18 +95,26 @@ export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop
     colors = { accent, grid, voice: a.map((v, i) => Math.round(v * 0.3 + t[i] * 0.7)) }
   }
 
-  function fit(c: HTMLCanvasElement) {
+  const fit = (c: HTMLCanvasElement) => sizes.get(c) ?? { w: 0, h: 0, dpr: 1 }
+  const ro = new ResizeObserver((list) => {
     const dpr = window.devicePixelRatio || 1
-    const w = c.clientWidth
-    const h = c.clientHeight
-    const W = Math.round(w * dpr)
-    const H = Math.round(h * dpr)
-    if (c.width !== W || c.height !== H) {
-      c.width = W
-      c.height = H
+    for (const e of list) {
+      const c = e.target as HTMLCanvasElement
+      const w = e.contentRect.width
+      const h = e.contentRect.height
+      const W = Math.round(w * dpr)
+      const H = Math.round(h * dpr)
+      if (c.width !== W || c.height !== H) {
+        c.width = W
+        c.height = H
+      }
+      sizes.set(c, { w, h, dpr })
     }
-    return { w, h, dpr }
-  }
+    // Sizing a canvas clears it: draw again (one frame, if it was resting).
+    wake()
+  })
+  ro.observe(trace)
+  ro.observe(spec)
 
   function drawTrace(now: number) {
     const { w, h, dpr } = fit(trace)
@@ -149,6 +187,7 @@ export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop
     const an = pm.speaker.analyser
     if (!an)
       return
+    const now = performance.now()
     if (!wave || wave.length !== an.fftSize)
       wave = new Float32Array(an.fftSize)
     an.getFloatTimeDomainData(wave)
@@ -163,8 +202,9 @@ export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop
       sum += v * v
     }
     const rms = Math.sqrt(sum / wave.length)
-    if (peak < 0.004)
+    if (peak < VOICE_FLOOR)
       return
+    lastVoice = now
     const [r, gr, b] = colors.voice
     const mid = H / 2
     // A little lift so quiet speech still reads; loud parts reach the edges.
@@ -177,22 +217,63 @@ export function scope(pm: Playmate, ctx: PluginContext): { el: HTMLElement, stop
   }
 
   function tick(now: number) {
+    raf = 0
     const dt = lastT ? Math.min(250, now - lastT) : 0
     lastT = now
-    advance(samples, now, () => ctx.motion.axes().L0 ?? ctx.motion.readout().pos)
-    if (frame++ % 30 === 0)
+    advance(samples, now, posNow)
+    if (!coloursRead) {
+      coloursRead = true
       readColors()
+    }
     drawTrace(now)
     drawSpec(dt)
+    // Flat line, empty voice strip: this frame stays up, and the loop rests until the stroke moves or she speaks.
+    if (atRest(now, lastMove, lastVoice, pm.speaking))
+      return
     raf = requestAnimationFrame(tick)
   }
-  raf = requestAnimationFrame(tick)
+  /** Start drawing again (the stroke moved, she spoke, the size or the theme changed); it rests again by itself. */
+  function wake() {
+    if (raf || stopped || document.hidden)
+      return
+    // The time asleep isn't a frame's worth of scrolling.
+    lastT = 0
+    // And the accent may have changed meanwhile (older playhound versions don't say).
+    coloursRead = false
+    raf = requestAnimationFrame(tick)
+  }
+  // Her voice starts with a change of the session (speaking); anything else costs one frame.
+  const offPm = pm.onChange(wake)
+  // The colours come from the theme: read at the first frame and when it changes, not while drawing.
+  const offTheme = typeof ctx.ui.onThemeChange === 'function'
+    ? ctx.ui.onThemeChange(() => {
+        coloursRead = false
+        wake()
+      })
+    : null
+  const onVisible = () => {
+    if (document.hidden) {
+      cancelAnimationFrame(raf)
+      raf = 0
+    }
+    else {
+      wake()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisible)
+  wake()
 
   return {
     el,
     stop: () => {
+      stopped = true
       cancelAnimationFrame(raf)
+      raf = 0
+      ro.disconnect()
+      document.removeEventListener('visibilitychange', onVisible)
       offAxis()
+      offPm()
+      offTheme?.()
     },
   }
 }
