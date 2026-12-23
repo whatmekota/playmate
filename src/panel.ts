@@ -7,6 +7,7 @@ import { AXIS_KEYS, axisOnModel, DEVICE_MODELS } from './axes'
 import { PREVIEW_CENTRE, previewPose, previewSummary } from './axesPreview'
 import { openEmulator, previewTcode } from './emulator'
 import { parseVoiceId, searchVoices, voiceInfo } from './fish'
+import { logPlan, pinsToEnd } from './logPlan'
 import { DEFAULT_MAIN, languageName } from './prompt'
 import { scope } from './scope'
 import { suggestedVoices } from './voices'
@@ -596,41 +597,88 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
     }
   }
 
-  let sig = ''
+  /** A line of the log on screen: how many of its entry's parts are drawn, and the heat her words had reached by then. */
+  interface Row { el: HTMLElement, n: number, heat: 'hot' | 'held' | null }
+  const rows = new Map<number, Row>()
+  let emptyEl: HTMLElement | null = null
+
   function renderLog() {
-    const last = pm.log.at(-1)
-    const next = `${pm.log.length}:${pm.log[0]?.id}:${last?.id}:${last?.parts.length}:${last?.pending}`
-    if (next === sig)
-      return
-    sig = next
-    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40
-    log.replaceChildren()
-    if (!pm.log.length) {
-      log.append(h('div', { class: 'pm-empty', text: `Press Start, or just type to ${pm.character().name || 'your partner'}. Lead mode lets it run the session.` }))
+    const entries = pm.log
+    if (!entries.length) {
+      rows.clear()
+      const text = `Press Start, or just type to ${pm.character().name || 'your partner'}. Lead mode lets it run the session.`
+      if (!emptyEl || emptyEl.parentNode !== log) {
+        emptyEl = h('div', { class: 'pm-empty' })
+        log.replaceChildren(emptyEl)
+      }
+      if (emptyEl.textContent !== text)
+        emptyEl.textContent = text
       return
     }
-    for (const e of pm.log)
-      log.append(entryEl(e))
-    if (nearBottom || last?.who === 'you')
+    // Measured before anything changes: at the end it stays at the end, scrolled up it stays put.
+    const nearEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40
+    if (emptyEl) {
+      emptyEl.remove()
+      emptyEl = null
+    }
+    const shown = new Map<number, number>()
+    for (const [id, row] of rows)
+      shown.set(id, row.n)
+    const plan = logPlan(shown, entries)
+    for (const id of plan.drop) {
+      rows.get(id)?.el.remove()
+      rows.delete(id)
+    }
+    const redo = new Set(plan.redo)
+    const grow = new Set(plan.grow)
+    let saidNow = false
+    // Lines only ever join at the end or leave, so this walks the log's own children in step.
+    let at = log.firstElementChild
+    for (const e of entries) {
+      let row = rows.get(e.id)
+      if (!row || redo.has(e.id)) {
+        const fresh: Row = { el: h('div', { 'class': 'pm-msg', 'data-who': e.who }), n: 0, heat: null }
+        addParts(fresh, e)
+        if (row)
+          row.el.replaceWith(fresh.el)
+        else if (e.who === 'you')
+          saidNow = true
+        if (at === row?.el)
+          at = fresh.el
+        row = fresh
+        rows.set(e.id, row)
+      }
+      else if (grow.has(e.id)) {
+        addParts(row, e)
+      }
+      row.el.toggleAttribute('data-error', !!e.error)
+      row.el.toggleAttribute('data-old', !!e.old)
+      row.el.toggleAttribute('data-pending', !!e.pending)
+      if (at === row.el)
+        at = at.nextElementSibling
+      else
+        log.insertBefore(row.el, at)
+    }
+    if (pinsToEnd(nearEnd, saidNow))
       log.scrollTop = log.scrollHeight
   }
 
-  function entryEl(e: LogEntry) {
-    const div = h('div', { 'class': 'pm-msg', 'data-who': e.who, 'data-error': e.error, 'data-old': e.old, 'data-pending': e.pending })
+  /** Draw the entry's parts that the line doesn't have yet, after the ones it has. */
+  function addParts(row: Row, e: LogEntry) {
+    const div = row.el
     // Her words take on the heat of the stroke she set: pale and glowing,
     // twitching, past 70% of her top speed; ghostly while she holds an edge.
     const top = pm.limits().maxSpm || 1
-    let heat: 'hot' | 'held' | null = null
-    for (const p of e.parts) {
+    for (const p of e.parts.slice(row.n)) {
       if (p.t === 'chip' && p.kind === 'move') {
         const v = p.v.toLowerCase()
         const n = Number((v.match(/^(?:move|speed)\s*[:=]?\s*(\d+)/) ?? [])[1])
         if (/^edge/.test(v))
-          heat = 'held'
+          row.heat = 'held'
         else if (/^stop/.test(v))
-          heat = null
+          row.heat = null
         else if (Number.isFinite(n))
-          heat = n >= top * 0.7 ? 'hot' : null
+          row.heat = n >= top * 0.7 ? 'hot' : null
       }
       if (p.t === 'chip' && p.kind === 'sound') {
         div.append(sfxEl(p.v), ' ')
@@ -638,8 +686,8 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
       else if (p.t === 'chip' && (p.kind === 'move' || p.kind === 'lost' || p.kind === 'video')) {
         div.append(moveEl(p.v, p.kind === 'move' ? null : p.kind, top), ' ')
       }
-      else if (p.t !== 'chip' && heat && e.who !== 'you') {
-        div.append(heatEl(p.v, heat), ' ')
+      else if (p.t !== 'chip' && row.heat && e.who !== 'you') {
+        div.append(heatEl(p.v, row.heat), ' ')
       }
       else if (p.t === 'chip') {
         const title = p.kind === 'lost' ? 'Not applied: no control of the device' : p.kind === 'unknown' ? 'Not a known tag; dropped' : p.kind === 'sound' ? 'Performed by the voice' : ''
@@ -649,7 +697,7 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
         div.append(`${p.v} `)
       }
     }
-    return div
+    row.n = e.parts.length
   }
 
   const render = () => {
