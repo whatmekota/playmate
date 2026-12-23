@@ -1,5 +1,6 @@
 import type { PluginContext } from './types'
 import { mountPanel } from './panel'
+import { railStatus } from './railStatus'
 import { Playmate } from './session'
 import { fields } from './settings'
 import { FIGURE_ICON, mountPage } from './stage/page'
@@ -64,6 +65,19 @@ export default async function activate(ctx: PluginContext) {
       clearTimeout(voiceTimer)
     voiceTimer = setTimeout(() => void pm.refreshVoice(), 800)
   })
+  // The dot on the rail button: how she is doing, with the panel closed (playhound's ui.status).
+  let shownStatus = 'null'
+  const showStatus = () => {
+    if (typeof ctx.ui.status !== 'function')
+      return
+    const st = railStatus({ running: pm.running, brainState: pm.brainState, brainError: pm.brainError, safeHold: pm.safeHold, motionLost: pm.motionLost, speaking: pm.speaking, name: pm.character().name })
+    const sig = JSON.stringify(st)
+    if (sig === shownStatus)
+      return
+    shownStatus = sig
+    ctx.ui.status(st)
+  }
+  const offStatus = pm.onChange(showStatus)
   void pm.loadLog()
   void pm.refreshVoice()
 
@@ -73,6 +87,9 @@ export default async function activate(ctx: PluginContext) {
       clearTimeout(voiceTimer)
     offPanic()
     offSettings()
+    offStatus()
+    if (shownStatus !== 'null')
+      ctx.ui.status(null)
     pm.dispose()
   }
 }
