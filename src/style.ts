@@ -13,6 +13,8 @@ export const CSS = `
 .pm-danger { color: var(--danger); }
 .pm-link { background: none; border: 0; padding: 0 2px; color: var(--text-muted); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .pm-link:hover { color: var(--text); }
+.pm-btn[data-sure] { color: var(--danger); border-color: var(--danger); }
+.pm-link[data-sure] { color: var(--danger); }
 .pm-switch { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); cursor: pointer; user-select: none; }
 .pm-switch input { appearance: none; width: 26px; height: 15px; border-radius: 99px; background: var(--bg-600); position: relative; margin: 0; cursor: pointer; transition: background var(--dur-fast, 120ms); }
 .pm-switch input::after { content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--text); transition: transform var(--dur-fast, 120ms); }

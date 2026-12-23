@@ -66,6 +66,47 @@ function debounce(fn: () => void, ms: number) {
   return call
 }
 
+/** The host draws a slider's track filled up to `--pct`; set it whenever the value changes. */
+function fillRange(el: HTMLInputElement) {
+  const min = Number(el.min) || 0
+  const max = Number(el.max) || 100
+  el.style.setProperty('--pct', `${max > min ? Math.max(0, Math.min(100, ((Number(el.value) - min) / (max - min)) * 100)) : 0}%`)
+}
+
+/** How long a button stays asking "Sure?" before it goes back. */
+const SURE_MS = 4000
+
+/**
+ * A button that asks once more in its own place: the first press turns it
+ * into `sure`, a second one within a few seconds does it, and it goes back
+ * by itself (or when focus leaves it). `ask` false does it at once.
+ * Returns a call that puts it back.
+ */
+function twoStep(btn: HTMLButtonElement, sure: string, run: () => void, ask: () => boolean = () => true): () => void {
+  const text = btn.textContent ?? ''
+  let t: ReturnType<typeof setTimeout> | null = null
+  const back = () => {
+    if (!t)
+      return
+    clearTimeout(t)
+    t = null
+    btn.textContent = text
+    btn.removeAttribute('data-sure')
+  }
+  btn.addEventListener('click', () => {
+    if (t || !ask()) {
+      back()
+      run()
+      return
+    }
+    btn.textContent = sure
+    btn.setAttribute('data-sure', '')
+    t = setTimeout(back, SURE_MS)
+  })
+  btn.addEventListener('blur', back)
+  return back
+}
+
 export function mountPanel(el: HTMLElement, pm: Playmate, ctx: PluginContext): () => void {
   const cleanups: (() => void)[] = []
   const root = h('div', { class: 'pm' })
@@ -333,11 +374,13 @@ function chatView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toPrompts
     const v = Number.isFinite(pct) ? pct : 100
     if (document.activeElement !== volRange)
       volRange.value = String(v)
+    fillRange(volRange)
     volText.textContent = `${Math.round(Number(volRange.value))}%`
     volRow.hidden = ctx.settings.get('voiceOn') === false
   }
   volRange.addEventListener('input', () => {
     volText.textContent = `${volRange.value}%`
+    fillRange(volRange)
     ctx.settings.set('voiceVolume', Number(volRange.value))
   })
   showVolume()
@@ -753,12 +796,11 @@ function promptsView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat
   const saveMain = debounce(() => pm.setMain(mainArea.value), 600)
   mainArea.addEventListener('input', saveMain)
   mainArea.addEventListener('blur', () => saveMain.flush())
-  mainReset.addEventListener('click', () => {
-    if (pm.main !== null && !window.confirm('Put the main prompt back to the default?'))
-      return
+  // Only asked when there is something of the user's to lose.
+  const mainBack = twoStep(mainReset, 'Sure? Reset', () => {
     pm.resetMain()
     mainArea.value = DEFAULT_MAIN
-  })
+  }, () => pm.main !== null)
 
   // Character
   const charSel = h('select', { 'class': 'pm-sel pm-grow', 'aria-label': 'Character to edit' })
@@ -798,7 +840,8 @@ function promptsView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat
       mainArea,
     ),
     h('div', { class: 'pm-sec' },
-      h('div', { class: 'pm-row' }, h('span', { class: 'pm-label', text: 'Character' }), charSel, useBtn, newBtn, delBtn),
+      h('div', { class: 'pm-row' }, h('span', { class: 'pm-label', text: 'Character' }), charSel),
+      h('div', { class: 'pm-row' }, h('span', { class: 'pm-grow' }), useBtn, newBtn, delBtn),
       h('label', { class: 'pm-field' }, h('span', { text: 'Name' }), nameIn),
       h('label', { class: 'pm-field' }, h('span', { text: 'Language' }), langIn),
       h('label', { class: 'pm-field' }, h('span', { text: 'Voice' }), voiceIn),
@@ -839,6 +882,9 @@ function promptsView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat
   function fill() {
     const c = editing()
     editId = c.id
+    // A "Sure?" asked about one character isn't an answer about the next.
+    delBack()
+    resetBack()
     charSel.replaceChildren(...pm.chars.map(x => h('option', { value: x.id, text: `${x.name || x.id}${x.id === pm.character().id ? ' (in use)' : ''}` })))
     charSel.value = c.id
     nameIn.value = c.name
@@ -921,16 +967,12 @@ function promptsView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat
     nameIn.focus()
     nameIn.select()
   })
-  delBtn.addEventListener('click', () => {
-    if (!window.confirm(`Delete ${editing().name || 'this character'}?`))
-      return
+  const delBack = twoStep(delBtn, 'Sure? Delete', () => {
     pm.deleteChar(editId)
     editId = pm.character().id
     fill()
   })
-  charReset.addEventListener('click', () => {
-    if (!window.confirm(`Put ${editing().name} back to the default?`))
-      return
+  const resetBack = twoStep(charReset, 'Sure? Reset', () => {
     pm.resetChar(editId)
     fill()
   })
@@ -975,6 +1017,9 @@ function promptsView(root: HTMLElement, pm: Playmate, ctx: PluginContext, toChat
 
   fill()
   return () => {
+    mainBack()
+    delBack()
+    resetBack()
     saveMain.flush()
     save.flush()
   }
@@ -1000,6 +1045,7 @@ function axisCard(key: AxisKey, label: string, pm: Playmate) {
     const val = h('b', { 'aria-hidden': 'true' })
     const set = (v: number) => {
       input.value = String(v)
+      fillRange(input)
       val.textContent = `${input.value}${unit}`
       input.setAttribute('aria-valuetext', `${input.value}${spoken}`)
     }
