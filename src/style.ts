@@ -100,6 +100,15 @@ export const CSS = `
 .pm-heat[data-heat=hot] > span { display: inline-block; animation: pm-jolt 2.6s steps(1) infinite; animation-delay: calc(var(--i) * -.37s); }
 .pm-heat[data-heat=held] { color: color-mix(in srgb, var(--text) 72%, #c9a0ff); text-shadow: 0 0 3px rgba(138, 60, 255, .8), 0 0 10px rgba(138, 60, 255, .95), 0 0 22px rgba(138, 60, 255, .75), 0 0 34px rgba(138, 60, 255, .45); animation: pm-ghost 2.8s ease-in-out infinite alternate; }
 
+/* On the light theme the neon is for a dark page: pale text on a pale chip, glows smeared on white.
+   There the same hues go dark for the text, the chips keep a tint, and nothing glows. */
+[data-theme=light] .pm-mv[data-heat=hot] { color: #9d174d; background: color-mix(in srgb, #ff2d95 16%, transparent); border-color: color-mix(in srgb, #ff2d95 60%, transparent); box-shadow: none; }
+[data-theme=light] .pm-mv[data-kind=edge] { color: #5b21b6; background: color-mix(in srgb, #8a3cff 14%, transparent); border-color: color-mix(in srgb, #8a3cff 55%, transparent); box-shadow: none; }
+[data-theme=light] .pm-sfx, [data-theme=light] .pm-sfx[data-fx] { color: color-mix(in srgb, var(--fx) 55%, var(--text)); text-shadow: none; }
+[data-theme=light] .pm-sfx[data-fx=breath] { animation: none; }
+[data-theme=light] .pm-heat[data-heat=hot] { color: color-mix(in srgb, #be185d 72%, var(--text)); text-shadow: none; }
+[data-theme=light] .pm-heat[data-heat=held] { color: color-mix(in srgb, #6d28d9 72%, var(--text)); text-shadow: none; }
+
 /* Only the latest lines move; older ones settle. */
 .pm-msg:not(:nth-last-child(-n+4)) .pm-sfx, .pm-msg:not(:nth-last-child(-n+4)) .pm-sfx > span, .pm-msg:not(:nth-last-child(-n+4)) .pm-heat, .pm-msg:not(:nth-last-child(-n+4)) .pm-heat > span { animation: none; }
 @keyframes pm-sway-y { 0%, 100% { transform: translateY(.5px); } 50% { transform: translateY(-1.2px); } }
