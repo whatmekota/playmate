@@ -12,6 +12,7 @@ import { retarget } from './clip'
 import { Face } from './face'
 import { findHandStrokes, inDirection, sampleHands, strokingHand } from './hands'
 import { LookAt } from './look'
+import { resting, skipFrame } from './pace'
 import { StandPose } from './stand'
 import type { ThumbPose } from './toy'
 import { fitThumb, grip, holdIn, makeToy } from './toy'
@@ -21,9 +22,9 @@ import { fitThumb, grip, holdIn, makeToy } from './toy'
  * opens): a VRM model, standing with the toy in her hand or playing a clip,
  * either way moving with the stroke the device is sent.
  */
-export const createViewer: CreateViewer = (host, input) => {
+export const createViewer: CreateViewer = (host, input, options = {}) => {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, options.maxPixelRatio ?? 1.5))
   renderer.setClearColor(0x000000, 0)
   const canvas = renderer.domElement
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;outline:none'
@@ -37,6 +38,24 @@ export const createViewer: CreateViewer = (host, input) => {
   controls.screenSpacePanning = true
   controls.minDistance = 0.25
   controls.maxDistance = 10
+  /** The camera in the user's hand, and when it last moved: every frame is drawn meanwhile. */
+  let dragging = false
+  let lastCamera = -Infinity
+  /** When a frame was last drawn (-Infinity: the next one is drawn whatever she's doing). */
+  let lastDraw = -Infinity
+  const onCamStart = () => {
+    dragging = true
+  }
+  const onCamEnd = () => {
+    dragging = false
+    lastCamera = performance.now()
+  }
+  const onCamChange = () => {
+    lastCamera = performance.now()
+  }
+  controls.addEventListener('start', onCamStart)
+  controls.addEventListener('end', onCamEnd)
+  controls.addEventListener('change', onCamChange)
 
   const key = new THREE.DirectionalLight(0xFFFFFF, 2.4)
   key.position.set(1.2, 2.4, 2.2)
@@ -130,6 +149,8 @@ export const createViewer: CreateViewer = (host, input) => {
     renderer.setSize(w, hgt, false)
     camera.aspect = w / hgt
     camera.updateProjectionMatrix()
+    // Sizing clears the picture: the very next frame is drawn.
+    lastDraw = -Infinity
   }
   const ro = new ResizeObserver(resize)
   ro.observe(host)
@@ -247,11 +268,9 @@ export const createViewer: CreateViewer = (host, input) => {
   let raf = 0
   /** The stroke's clip time last frame, eased so a jump in the stream doesn't snap. */
   let shownTime = -1
-  function tick() {
+  function tick(now: number) {
     raf = requestAnimationFrame(tick)
-    timer.update()
-    const dt = Math.min(0.1, timer.getDelta())
-    t += dt
+    // Read every frame, drawn or not, so her mouth and the stroke are never a frame behind.
     let inp: ViewerInput
     try {
       inp = input()
@@ -259,6 +278,14 @@ export const createViewer: CreateViewer = (host, input) => {
     catch {
       inp = { axes: {}, moving: false, spm: 0, mouth: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 } }
     }
+    // Standing still, mouth shut: 30 frames a second. Everything below goes by the time passed, so a frame left out changes nothing else.
+    const selfPlaying = !!(clip && mixer && action && !activeMap)
+    if (skipFrame(resting(inp, selfPlaying, dragging ? 0 : now - lastCamera), now - lastDraw))
+      return
+    lastDraw = now
+    timer.update()
+    const dt = Math.min(0.1, timer.getDelta())
+    t += dt
     if (vrm) {
       if (clip && mixer && action) {
         // Not every clip moves the neck and head: back to rest first, so
@@ -432,6 +459,9 @@ export const createViewer: CreateViewer = (host, input) => {
       cancelAnimationFrame(raf)
       ro.disconnect()
       clearModel()
+      controls.removeEventListener('start', onCamStart)
+      controls.removeEventListener('end', onCamEnd)
+      controls.removeEventListener('change', onCamChange)
       controls.dispose()
       renderer.dispose()
       renderer.forceContextLoss()

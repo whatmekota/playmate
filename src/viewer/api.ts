@@ -71,4 +71,9 @@ export interface Viewer {
   dispose: () => void
 }
 
-export type CreateViewer = (host: HTMLElement, input: () => ViewerInput) => Viewer
+export interface ViewerOptions {
+  /** The most device pixels drawn per CSS pixel (1.5 unless given): 1 for a small view that shouldn't cost much. */
+  maxPixelRatio?: number
+}
+
+export type CreateViewer = (host: HTMLElement, input: () => ViewerInput, options?: ViewerOptions) => Viewer

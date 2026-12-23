@@ -168,7 +168,8 @@ export function mountMini(el: HTMLElement, pm: Playmate, ctx: PluginContext): ()
       const create = await loadViewer(url)
       if (!alive)
         return
-      viewer = create(view, input)
+      // A small window over something else: one device pixel per pixel is enough, and far cheaper on a dense screen.
+      viewer = create(view, input, { maxPixelRatio: 1 })
       say('')
       cleanups.push(onPrefs(follow))
       follow(prefs)
